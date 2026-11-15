@@ -150,6 +150,25 @@ set_url(**{
 form_col.caption(":material/link: The page address follows your inputs, so you can copy it to share this exact estimate.")
 
 # ---- Prediction ----
+# The estimate box is replaced by an "Updating" box before the model is asked, so a price for the previous
+# inputs is never left on screen while the new one is being computed
+with result_col:
+    estimate_slot = st.empty()
+estimate_slot.html("""
+<div class="estimate">
+  <div class="label">Estimated sale price</div>
+  <div class="value">Updating…</div>
+  <div class="sub">Recalculating for the inputs on the left</div>
+</div>""")
+# The sections below the estimate also depend on the prediction, so they get placeholders here too
+st.subheader("What would change the estimate?")
+what_if_slot = st.empty()
+what_if_slot.caption(":material/hourglass_top: Updating…")
+st.subheader("Comparable sales in the same neighbourhood")
+comps_slot = st.empty()
+comps_slot.caption(":material/hourglass_top: Updating…")
+
+
 X = build_features(borough, neighborhood, zip_code, home_type, building_class,
                    gross if size_known else None, land if size_known else None, year_built, quarter)
 estimate = float(np.exp(model.predict(X)[0]))
@@ -166,7 +185,7 @@ def position(price):
 
 
 with result_col:
-    st.html(f"""
+    estimate_slot.html(f"""
 <div class="estimate">
   <div class="label">Estimated sale price</div>
   <div class="value">{money(estimate)}</div>
@@ -193,7 +212,6 @@ with result_col:
                    "little about this neighbourhood's price level.")
 
 # ---- What would change the estimate? The same home with one input changed at a time ----
-st.subheader("What would change the estimate?")
 inputs = dict(borough=borough, neighborhood=neighborhood, zip_code=zip_code, home_type=home_type,
               building_class=building_class, gross_sqft=gross if size_known else None,
               land_sqft=land if size_known else None, year_built=year_built, sale_quarter=quarter)
@@ -215,13 +233,13 @@ if len(nb_price) > 1:
 
 what_if_X = pd.concat([build_features(**{**inputs, **changed}) for _, _, changed in what_ifs], ignore_index=True)
 what_if_price = np.exp(model.predict(what_if_X))
-takeaways([(label, money(price), note, price / estimate - 1)
-           for (label, note, _), price in zip(what_ifs, what_if_price)])
-st.caption("Each card changes one input and asks the model again; the arrow shows the change from the estimate above. "
-           "This shows how the model behaves. It is not a promise of what an extension or a move would add.")
+with what_if_slot.container():
+    takeaways([(label, money(price), note, price / estimate - 1)
+               for (label, note, _), price in zip(what_ifs, what_if_price)])
+    st.caption("Each card changes one input and asks the model again; the arrow shows the change from the estimate "
+               "above. This shows how the model behaves. It is not a promise of what an extension or a move would add.")
 
 # ---- Comparable sales ----
-st.subheader("Comparable sales in the same neighbourhood")
 comps = similar.dropna(subset=["gross_square_feet"]).copy()
 if size_known and not comps.empty:
     comps["size_diff"] = (comps["gross_square_feet"] / gross - 1).abs()
@@ -230,47 +248,48 @@ else:   # no size to compare with, so show the most recent sales instead
     comps = comps.sort_values("sale_date", ascending=False)
 comps = comps.head(10)
 
-if comps.empty:
-    st.info(f"No {home_type} sales {'of a similar size ' if size_known else 'with a recorded size '}"
-            f"in {neighborhood.title()} in 2025.")
-else:
-    left, right = st.columns([3, 2])
-    with left:
-        comps["price_text"] = comps["sale_price"].map("${:,.0f}".format)
-        comps[["gross_square_feet", "land_square_feet"]] = to_display_area(
-            comps[["gross_square_feet", "land_square_feet"]]).round()
-        comps_table = (comps[["building_class_at_time_of_sale", "gross_square_feet", "land_square_feet",
-                              "year_built", "sale_date", "price_text"]]
-                       .rename(columns={"building_class_at_time_of_sale": "Class",
-                                        "gross_square_feet": f"Floor area ({unit})",
-                                        "land_square_feet": f"Land area ({unit})", "year_built": "Built",
-                                        "sale_date": "Sold", "price_text": "Price"}))
-        st.dataframe(comps_table, hide_index=True, width="stretch",
-                     column_config={"Sold": st.column_config.DateColumn(format="MMM YYYY"),
-                                    "Built": st.column_config.NumberColumn(format="%d"),
-                                    f"Floor area ({unit})": st.column_config.NumberColumn(format="localized"),
-                                    f"Land area ({unit})": st.column_config.NumberColumn(format="localized")})
-        st.download_button("Download as CSV", on_click="ignore", icon=":material/download:",
-                           data=comps_table.assign(Price=comps["sale_price"]).to_csv(index=False).encode("utf-8"),
-                           file_name=f"comparable_sales_{neighborhood.lower().replace(' ', '_')}.csv", mime="text/csv")
-    with right:
-        fig = go.Figure()
-        fig.add_trace(go.Scatter(x=comps["sale_price"], y=["Comparable sales"] * len(comps), mode="markers",
-                                 marker=dict(size=12, color=MUTED, line=dict(width=2, color=palette()["card"])),
-                                 name="Comparable sale", hovertemplate="%{x:$,.0f}<extra></extra>"))
-        fig.add_trace(go.Scatter(x=[estimate], y=["Comparable sales"], mode="markers",
-                                 marker=dict(size=18, color=HIGHLIGHT, symbol="diamond",
-                                             line=dict(width=2, color=palette()["card"])),
-                                 name="Model estimate", hovertemplate="Estimate %{x:$,.0f}<extra></extra>"))
-        fig.update_layout(height=260, title="Estimate vs comparable sales", xaxis_tickformat="$,.2s",
-                          yaxis_visible=False, legend=dict(orientation="h", y=-0.35), margin=dict(t=50))
-        chart(fig)
-    if size_known:
-        st.caption("Comparables: same neighbourhood and home type, floor area within 30% of the home described "
-                   "above, closest size first.")
+with comps_slot.container():
+    if comps.empty:
+        st.info(f"No {home_type} sales {'of a similar size ' if size_known else 'with a recorded size '}"
+                f"in {neighborhood.title()} in 2025.")
     else:
-        st.caption("Comparables: same neighbourhood and home type. The size is unknown, so sales are not "
-                   "filtered by size; the 10 most recent sales with a recorded size are shown.")
+        left, right = st.columns([3, 2])
+        with left:
+            comps["price_text"] = comps["sale_price"].map("${:,.0f}".format)
+            comps[["gross_square_feet", "land_square_feet"]] = to_display_area(
+                comps[["gross_square_feet", "land_square_feet"]]).round()
+            comps_table = (comps[["building_class_at_time_of_sale", "gross_square_feet", "land_square_feet",
+                                  "year_built", "sale_date", "price_text"]]
+                           .rename(columns={"building_class_at_time_of_sale": "Class",
+                                            "gross_square_feet": f"Floor area ({unit})",
+                                            "land_square_feet": f"Land area ({unit})", "year_built": "Built",
+                                            "sale_date": "Sold", "price_text": "Price"}))
+            st.dataframe(comps_table, hide_index=True, width="stretch",
+                         column_config={"Sold": st.column_config.DateColumn(format="MMM YYYY"),
+                                        "Built": st.column_config.NumberColumn(format="%d"),
+                                        f"Floor area ({unit})": st.column_config.NumberColumn(format="localized"),
+                                        f"Land area ({unit})": st.column_config.NumberColumn(format="localized")})
+            st.download_button("Download as CSV", on_click="ignore", icon=":material/download:",
+                               data=comps_table.assign(Price=comps["sale_price"]).to_csv(index=False).encode("utf-8"),
+                               file_name=f"comparable_sales_{neighborhood.lower().replace(' ', '_')}.csv", mime="text/csv")
+        with right:
+            fig = go.Figure()
+            fig.add_trace(go.Scatter(x=comps["sale_price"], y=["Comparable sales"] * len(comps), mode="markers",
+                                     marker=dict(size=12, color=MUTED, line=dict(width=2, color=palette()["card"])),
+                                     name="Comparable sale", hovertemplate="%{x:$,.0f}<extra></extra>"))
+            fig.add_trace(go.Scatter(x=[estimate], y=["Comparable sales"], mode="markers",
+                                     marker=dict(size=18, color=HIGHLIGHT, symbol="diamond",
+                                                 line=dict(width=2, color=palette()["card"])),
+                                     name="Model estimate", hovertemplate="Estimate %{x:$,.0f}<extra></extra>"))
+            fig.update_layout(height=260, title="Estimate vs comparable sales", xaxis_tickformat="$,.2s",
+                              yaxis_visible=False, legend=dict(orientation="h", y=-0.35), margin=dict(t=50))
+            chart(fig)
+        if size_known:
+            st.caption("Comparables: same neighbourhood and home type, floor area within 30% of the home described "
+                       "above, closest size first.")
+        else:
+            st.caption("Comparables: same neighbourhood and home type. The size is unknown, so sales are not "
+                       "filtered by size; the 10 most recent sales with a recorded size are shown.")
 
 with st.expander("What the model receives"):
     st.dataframe(X, hide_index=True, width="stretch")
