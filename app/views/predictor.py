@@ -1,3 +1,7 @@
+import os
+import sys
+import time
+
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
@@ -169,9 +173,20 @@ comps_slot = st.empty()
 comps_slot.caption(":material/hourglass_top: Updating…")
 
 
+def timed_predict(rows, what):
+    """model.predict, with a line in the server log when it is slow (the live app has shown long waits here)."""
+    start = time.perf_counter()
+    result = model.predict(rows)
+    seconds = time.perf_counter() - start
+    if seconds > 1:
+        print(f"[predictor] slow model.predict ({what}, {len(rows)} rows): {seconds:.1f} s, "
+              f"cpu_count={os.cpu_count()}", file=sys.stderr, flush=True)
+    return result
+
+
 X = build_features(borough, neighborhood, zip_code, home_type, building_class,
                    gross if size_known else None, land if size_known else None, year_built, quarter)
-estimate = float(np.exp(model.predict(X)[0]))
+estimate = float(np.exp(timed_predict(X, "estimate")[0]))
 
 # Realistic range from the model's cross-validation errors (the test set is used only to check it):
 # actual = predicted / exp(residual), so residual quantiles turn into a price range
@@ -232,7 +247,7 @@ if len(nb_price) > 1:
                          {"neighborhood": nb, "zip_code": nb_zip}))
 
 what_if_X = pd.concat([build_features(**{**inputs, **changed}) for _, _, changed in what_ifs], ignore_index=True)
-what_if_price = np.exp(model.predict(what_if_X))
+what_if_price = np.exp(timed_predict(what_if_X, "what-if cards"))
 with what_if_slot.container():
     takeaways([(label, money(price), note, price / estimate - 1)
                for (label, note, _), price in zip(what_ifs, what_if_price)])
