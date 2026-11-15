@@ -1,3 +1,4 @@
+import math
 import os
 import sys
 import time
@@ -24,6 +25,40 @@ page_header("Price predictor",
 # ---- Inputs ----
 def n_sales(n):
     return f"{n} sale" if n == 1 else f"{n} sales"
+
+
+# Size limits in ft², covering the cleaned data. The m² limits are the same areas rounded inwards
+# (300 ft² = 27.9 m² -> 28 m²), so a size that is allowed in one unit is always allowed in the other
+SIZE_LIMITS_SQFT = {"gross": (300, 20_000), "land": (200, 50_000)}
+URL_SIZE_NAMES = {"gross": "floor", "land": "land"}
+
+
+def area_limits(name, unit):
+    lo, hi = SIZE_LIMITS_SQFT[name]
+    return (lo, hi) if unit == "ft²" else (math.ceil(lo / SQFT_PER_M2), math.floor(hi / SQFT_PER_M2))
+
+
+def shown_area(name, sqft, unit):
+    """An exact size in ft², rounded to a whole number in the unit shown (kept inside that unit's limits)."""
+    lo, hi = area_limits(name, unit)
+    return int(min(max(round(sqft / SQFT_PER_M2 if unit == "m²" else sqft), lo), hi))
+
+
+def url_sqft(name):
+    """The exact size in ft² from the page address, or None. Links made before exact sizes were stored carry
+    the rounded size in the link's own unit (`floor`, `land`, with unit=m2 for m²); they are still read."""
+    exact = url_value(f"{URL_SIZE_NAMES[name]}_sqft", cast=float)
+    if exact is None:
+        legacy = url_value(URL_SIZE_NAMES[name], cast=float)
+        if legacy is not None:
+            exact = legacy * SQFT_PER_M2 if st.query_params.get("unit") == "m2" else legacy
+    lo, hi = SIZE_LIMITS_SQFT[name]
+    return exact if exact is not None and lo <= exact <= hi else None
+
+
+def url_number(x):
+    """A size for the page address: exact to 4 decimals (enough for any whole number of m²), no trailing zeros."""
+    return f"{x:.4f}".rstrip("0").rstrip(".")
 
 
 form_col, result_col = st.columns([3, 2], gap="medium")
@@ -59,7 +94,8 @@ with form_col, card("inputs"):
     building_class = c2.selectbox("Building class", class_options, key=f"pred_class_{home_type}",
                                   format_func=lambda c: f"{c}: {BUILDING_CLASSES.get(c, c)}")
 
-    similar = homes[(homes["neighborhood"] == neighborhood) & (homes["home_type"] == home_type)]
+    # Neighbourhood names are not unique across boroughs (Sunnyside is in Queens and in Staten Island)
+    similar = in_borough[(in_borough["neighborhood"] == neighborhood) & (in_borough["home_type"] == home_type)]
     defaults = similar if len(similar) >= 3 else homes[homes["home_type"] == home_type]
     all_of_type = homes[homes["home_type"] == home_type]
 
@@ -79,10 +115,8 @@ with form_col, card("inputs"):
 
     # If none of the similar homes have a recorded size, start with "unknown" ticked
     sizes_missing_here = defaults["gross_square_feet"].isna().all()
-    # Input limits per unit: the ft² limits cover the cleaned data, the m² limits are the same areas rounded
     unit = area_unit()
-    gross_lo, gross_hi, land_lo, land_hi, step = ((300, 20_000, 200, 50_000, 50) if unit == "ft²"
-                                                  else (25, 1_900, 20, 4_650, 5))
+    step = 50 if unit == "ft²" else 5
     c1, c2, c3 = st.columns(3)
     size_box = st.container()   # the checkbox is shown under the size inputs but must be read before them
     unknown_default = bool(sizes_missing_here)
@@ -90,51 +124,38 @@ with form_col, card("inputs"):
     size_known = not size_box.checkbox(
         "Floor and land area unknown", key=f"pred_unknown_{context}",
         help="The model then fills in typical sizes, as it does for missing values in the data")
-    gross_default = default_value("gross_square_feet", gross_lo, gross_hi, to_display_area)
-    land_default = default_value("land_square_feet", land_lo, land_hi, to_display_area)
-    # When the area unit is switched, the sizes already typed are carried over (converted), not reset to the
-    # defaults. `restore` holds, per size, (value shown, value it was converted from, whether it was rounded), so switching
-    # back returns the original number exactly.
-    size_limits = {"gross": (gross_lo, gross_hi), "land": (land_lo, land_hi)}
-    memo = st.session_state.get(f"pred_sizes_{context}")
-    restore = {}
-    if memo and memo["unit"] == unit:
-        restore = memo["restore"]
-    elif memo and f"pred_gross_{context}_{memo['unit']}" in st.session_state:
-        for name, (lo, hi) in size_limits.items():
-            typed = memo[name]
-            shown, original, was_rounded = memo["restore"].get(name, (None, None, False))
-            if typed == shown:   # unchanged since the last switch: return the value it came from
-                converted, rounded = original, not was_rounded
-            else:
-                converted, rounded = round(typed / SQFT_PER_M2 if unit == "m²" else typed * SQFT_PER_M2), True
-            converted = int(min(max(converted, lo), hi))
-            st.session_state[f"pred_{name}_{context}_{unit}"] = converted
-            restore[name] = (converted, typed, rounded)
-    # sizes in a shared link are in the link's unit, so they are only used when that is the unit shown
-    same_unit = (st.query_params.get("unit") == "m2") == (unit == "m²")
-    seed(f"pred_gross_{context}_{unit}",
-         (url_value("floor", range(gross_lo, gross_hi + 1), int) if same_unit else None) or gross_default)
-    seed(f"pred_land_{context}_{unit}",
-         (url_value("land", range(land_lo, land_hi + 1), int) if same_unit else None) or land_default)
-    gross_in = c1.number_input(f"Gross floor area ({unit})", gross_lo, gross_hi, key=f"pred_gross_{context}_{unit}",
-                               step=step, disabled=not size_known)
-    land_in = c2.number_input(f"Land area ({unit})", land_lo, land_hi, key=f"pred_land_{context}_{unit}",
-                              step=step, disabled=not size_known)
-    st.session_state[f"pred_sizes_{context}"] = {"unit": unit, "gross": gross_in, "land": land_in, "restore": restore}
-    # The model was trained on square feet, so convert back before predicting
 
-    def model_sqft(name, typed):
-        """ft² for the model. A size carried over from the other unit is shown rounded (3,000 ft² as 279 m²),
-        so the value it came from is used and the estimate does not move when only the unit is switched."""
-        shown, original, rounded = restore.get(name, (None, None, False))
-        lo, hi = size_limits[name]
-        # typed here, edited since the switch, or cut off at the input's limit: use the number as shown
-        if not rounded or typed != shown or typed in (lo, hi):
-            return to_sqft(typed)
-        return original if unit == "m²" else original * SQFT_PER_M2
-
-    gross, land = model_sqft("gross", gross_in), model_sqft("land", land_in)
+    # Sizes are kept as exact square feet: the model and shared links use that number, and the inputs show it
+    # rounded in the chosen unit. Switching the unit therefore never changes the size itself.
+    default_sqft = {name: default_value(col, *SIZE_LIMITS_SQFT[name])
+                    for name, col in [("gross", "gross_square_feet"), ("land", "land_square_feet")]}
+    sizes_key = f"pred_sizes_{context}"
+    sizes = st.session_state.get(sizes_key)
+    if sizes is None:   # first time this home is shown: the size in the page address, otherwise the typical size
+        sizes = {"unit": None}
+        for name in SIZE_LIMITS_SQFT:
+            from_link = url_sqft(name)
+            sizes[name] = {"sqft": from_link if from_link is not None else default_sqft[name]}
+    # Fill an input from the exact size whenever its widget state is missing: the first time it is shown, after a
+    # unit switch, and after Streamlit dropped it (it forgets a widget that was not drawn in the last run, e.g. after
+    # another borough, neighbourhood or home type was chosen, or after another page was opened). Without this the
+    # input would start at its minimum, and that would be taken as a size typed by the visitor.
+    for name in SIZE_LIMITS_SQFT:
+        key = f"pred_{name}_{context}_{unit}"
+        if sizes["unit"] != unit or key not in st.session_state:
+            sizes[name]["shown"] = shown_area(name, sizes[name]["sqft"], unit)
+            st.session_state[key] = sizes[name]["shown"]
+    gross_in = c1.number_input(f"Gross floor area ({unit})", *area_limits("gross", unit),
+                               key=f"pred_gross_{context}_{unit}", step=step, disabled=not size_known)
+    land_in = c2.number_input(f"Land area ({unit})", *area_limits("land", unit),
+                              key=f"pred_land_{context}_{unit}", step=step, disabled=not size_known)
+    for name, typed in [("gross", gross_in), ("land", land_in)]:
+        if typed != sizes[name]["shown"]:   # a number typed by the visitor becomes the exact size
+            sizes[name] = {"sqft": float(to_sqft(typed)), "shown": typed}
+    sizes["unit"] = unit
+    st.session_state[sizes_key] = sizes
+    # The model was trained on square feet
+    gross, land = sizes["gross"]["sqft"], sizes["land"]["sqft"]
     seed("pred_quarter", url_value("q", [1, 2, 3, 4], int) or 4)
     quarter = c3.selectbox("Quarter of sale (2025)", [1, 2, 3, 4], key="pred_quarter", format_func=lambda q: f"Q{q}")
 
@@ -146,8 +167,9 @@ set_url(**{
     "type": home_type if home_type != HOME_TYPES[0] else None,
     "class": building_class if building_class != class_options[0] else None,
     "year": int(year_built) if year_built != year_default else None,
-    "floor": int(gross_in) if size_known and gross_in != gross_default else None,
-    "land": int(land_in) if size_known and land_in != land_default else None,
+    # sizes as exact ft², whatever unit is shown, so a link gives the same estimate in a new session
+    "floor_sqft": url_number(gross) if size_known and gross != default_sqft["gross"] else None,
+    "land_sqft": url_number(land) if size_known and land != default_sqft["land"] else None,
     "unknown": ("0" if size_known else "1") if size_known == unknown_default else None,
     "q": quarter if quarter != 4 else None,
 })

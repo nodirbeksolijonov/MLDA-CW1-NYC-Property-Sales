@@ -229,10 +229,11 @@ if shown != settings:
 label = f"{shown[0]} · " + ", ".join(f"{k} = {v}" for k, v in shown[1])
 val, trn = result["val"], result["train"]
 runs = st.session_state.setdefault("lab_runs", {})
-runs[shown] = {"Algorithm": shown[0], "Settings": ", ".join(f"{k} = {v}" for k, v in shown[1]),
-               "Log price": "yes" if shown[2] else "no", "Scaled": "yes" if shown[3] else "no", "Location": shown[4],
-               "Validation RMSE (log)": val["rmse_log"], "Median error": val["median_ape"],
-               "Training RMSE (log)": trn["rmse_log"], "Seconds": result["seconds"]}
+if run:   # only an explicit training adds to the list, so a cleared list stays empty on later reruns
+    runs[shown] = {"Algorithm": shown[0], "Settings": ", ".join(f"{k} = {v}" for k, v in shown[1]),
+                   "Log price": "yes" if shown[2] else "no", "Scaled": "yes" if shown[3] else "no",
+                   "Location": shown[4], "Validation RMSE (log)": val["rmse_log"], "Median error": val["median_ape"],
+                   "Training RMSE (log)": trn["rmse_log"], "Seconds": result["seconds"]}
 
 st.subheader("Result on the validation set")
 st.caption(f"{label} · {result['columns']} input columns after preparation · trained in {result['seconds']:.1f} s")
@@ -288,13 +289,16 @@ with right:
 
 # ---- Every model trained in this visit, best first ----
 st.subheader("Models you have trained")
-history = pd.DataFrame(runs.values()).sort_values("Validation RMSE (log)").reset_index(drop=True)
-st.dataframe(history.style.format({"Validation RMSE (log)": "{:.4f}", "Training RMSE (log)": "{:.4f}",
-                                   "Median error": "{:.1%}", "Seconds": "{:.1f}"}),
-             hide_index=True, width="stretch")
-left, right = st.columns([3, 1], vertical_alignment="center")
-left.caption("Sorted by validation error, best first. Change one thing at a time and train again to see what each "
-             "choice is worth. The list is kept until you leave or reload the app.")
-if right.button("Clear the list", icon=":material/delete:", width="stretch"):
-    st.session_state.pop("lab_runs", None)
-    st.rerun()
+if not runs:
+    st.caption("The list is empty. Press **Train the model** to add the next model you train.")
+else:
+    history = pd.DataFrame(runs.values()).sort_values("Validation RMSE (log)").reset_index(drop=True)
+    st.dataframe(history.style.format({"Validation RMSE (log)": "{:.4f}", "Training RMSE (log)": "{:.4f}",
+                                       "Median error": "{:.1%}", "Seconds": "{:.1f}"}),
+                 hide_index=True, width="stretch")
+    left, right = st.columns([3, 1], vertical_alignment="center")
+    left.caption("Sorted by validation error, best first. Change one thing at a time and train again to see what "
+                 "each choice is worth. The list is kept until you leave or reload the app.")
+    if right.button("Clear the list", icon=":material/delete:", width="stretch"):
+        st.session_state["lab_runs"] = {}   # the result shown above stays; only the list is emptied
+        st.rerun()
