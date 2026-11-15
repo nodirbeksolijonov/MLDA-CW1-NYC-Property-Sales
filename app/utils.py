@@ -84,8 +84,20 @@ def to_sqft(value):
     return value * SQFT_PER_M2 if area_unit() == "m²" else value
 
 
-@st.cache_data(show_spinner="Loading the 2025 sales…")
+def file_version(path) -> tuple:
+    """Modification time and size of a file. The cached loaders below take it as an argument, so a new data or
+    model file (for example after the notebook is re-run and pushed) is read again instead of served from the
+    cache of the running server."""
+    info = path.stat()
+    return info.st_mtime_ns, info.st_size
+
+
 def load_homes() -> pd.DataFrame:
+    return read_homes(file_version(DATA_FILE))
+
+
+@st.cache_data(show_spinner="Loading the 2025 sales…")
+def read_homes(version: tuple) -> pd.DataFrame:
     df = pd.read_csv(DATA_FILE, index_col="row_id", parse_dates=["sale_date"])
     df["sale_month"] = df["sale_date"].dt.to_period("M").dt.to_timestamp()
     df["neighborhood_title"] = df["neighborhood"].str.title()
@@ -105,13 +117,21 @@ def load_zip_areas():
     return geo, zip_to_area
 
 
-@st.cache_resource(show_spinner="Loading the price model…")
 def load_model():
+    return read_model(file_version(MODEL_FILE))
+
+
+@st.cache_resource(show_spinner="Loading the price model…", max_entries=1)
+def read_model(version: tuple):
     return joblib.load(MODEL_FILE)
 
 
-@st.cache_data
 def load_results(name: str) -> pd.DataFrame:
+    return read_results(name, file_version(RESULTS_DIR / f"{name}.csv"))
+
+
+@st.cache_data
+def read_results(name: str, version: tuple) -> pd.DataFrame:
     return pd.read_csv(RESULTS_DIR / f"{name}.csv", index_col=0)
 
 
