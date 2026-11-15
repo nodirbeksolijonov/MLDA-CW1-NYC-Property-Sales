@@ -9,7 +9,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from utils import (BOROUGHS, BUILDING_CLASSES, HIGHLIGHT, HOME_TYPES, MUTED, SQFT_PER_M2, area_unit, build_features,
-                   card, chart, load_homes, load_model, load_results, money, page_header, palette, seed, set_url, takeaways,
+                   card, chart, load_homes, load_model, load_results, money, page_header, palette, set_url, takeaways,
                    to_display_area, to_sqft, url_value)
 
 homes = load_homes()
@@ -56,6 +56,21 @@ def url_sqft(name):
     return exact if exact is not None and lo <= exact <= hi else None
 
 
+# Streamlit forgets the state of a widget that was not drawn in the last run, e.g. while another page is open.
+# The predictor therefore keeps its own copy of every input's last value, which Streamlit does not drop, and
+# refills a forgotten input from it. Only an input with no copy (a fresh session, or a home not yet described)
+# starts from the page address or its default, so a shared link still opens with its own values.
+INPUT_MEMORY = st.session_state.setdefault("pred_inputs", {})
+inputs_used = []
+
+
+def keep(key, start_value):
+    """Give the input with this key its remembered value, or `start_value` if it has none; remember it after the run."""
+    if key not in st.session_state:
+        st.session_state[key] = INPUT_MEMORY.get(key, start_value)
+    inputs_used.append(key)
+
+
 def url_number(x):
     """A size for the page address: exact to 4 decimals (enough for any whole number of m²), no trailing zeros."""
     return f"{x:.4f}".rstrip("0").rstrip(".")
@@ -68,29 +83,29 @@ with form_col, card("inputs"):
     # Every input starts from the page address when a shared link carries it, otherwise from a sensible default.
     # An input whose choices depend on another input has that input in its key, so it starts afresh when it changes.
     c1, c2, c3 = st.columns([2, 3, 2.4])
-    seed("pred_borough", url_value("borough", BOROUGHS) or "Queens")
+    keep("pred_borough", url_value("borough", BOROUGHS) or "Queens")
     borough = c1.selectbox("Borough", BOROUGHS, key="pred_borough")
     in_borough = homes[homes["borough_name"] == borough]
     nb_counts = in_borough["neighborhood"].value_counts()
     nb_options = sorted(nb_counts.index)
     nb_default = nb_counts.idxmax()
-    seed(f"pred_nb_{borough}", url_value("nb", nb_options) or nb_default)
+    keep(f"pred_nb_{borough}", url_value("nb", nb_options) or nb_default)
     neighborhood = c2.selectbox("Neighbourhood", nb_options, key=f"pred_nb_{borough}",
                                 format_func=lambda n: f"{n.title()} ({n_sales(nb_counts[n])})")
     zip_counts = in_borough.loc[in_borough["neighborhood"] == neighborhood, "zip_code"].value_counts()
     zip_options = list(zip_counts.index)
-    seed(f"pred_zip_{borough}_{neighborhood}", url_value("zip", zip_options) or zip_options[0])
+    keep(f"pred_zip_{borough}_{neighborhood}", url_value("zip", zip_options) or zip_options[0])
     zip_code = c3.selectbox("ZIP code", zip_options, key=f"pred_zip_{borough}_{neighborhood}",
                             format_func=lambda z: f"{z} ({n_sales(zip_counts[z])})",
                             help="ZIP codes with 2025 sales in this neighbourhood, most sales first")
 
     c1, c2, c3 = st.columns([2, 3, 2.4])
-    seed("pred_type", url_value("type", HOME_TYPES) or HOME_TYPES[0])
+    keep("pred_type", url_value("type", HOME_TYPES) or HOME_TYPES[0])
     home_type = c1.selectbox("Home type", HOME_TYPES, key="pred_type")
 
     class_counts = homes.loc[homes["home_type"] == home_type, "building_class_at_time_of_sale"].value_counts()
     class_options = list(class_counts.index)
-    seed(f"pred_class_{home_type}", url_value("class", class_options) or class_options[0])
+    keep(f"pred_class_{home_type}", url_value("class", class_options) or class_options[0])
     building_class = c2.selectbox("Building class", class_options, key=f"pred_class_{home_type}",
                                   format_func=lambda c: f"{c}: {BUILDING_CLASSES.get(c, c)}")
 
@@ -110,7 +125,7 @@ with form_col, card("inputs"):
     # The typical year and sizes depend on the neighbourhood and home type, so these inputs restart with them
     context = f"{borough}_{neighborhood}_{home_type}"
     year_default = default_value("year_built", 1800, 2025)
-    seed(f"pred_year_{context}", url_value("year", range(1800, 2026), int) or year_default)
+    keep(f"pred_year_{context}", url_value("year", range(1800, 2026), int) or year_default)
     year_built = c3.number_input("Year built", 1800, 2025, key=f"pred_year_{context}", step=1)
 
     # If none of the similar homes have a recorded size, start with "unknown" ticked
@@ -120,7 +135,7 @@ with form_col, card("inputs"):
     c1, c2, c3 = st.columns(3)
     size_box = st.container()   # the checkbox is shown under the size inputs but must be read before them
     unknown_default = bool(sizes_missing_here)
-    seed(f"pred_unknown_{context}", {"1": True, "0": False}.get(st.query_params.get("unknown"), unknown_default))
+    keep(f"pred_unknown_{context}", {"1": True, "0": False}.get(st.query_params.get("unknown"), unknown_default))
     size_known = not size_box.checkbox(
         "Floor and land area unknown", key=f"pred_unknown_{context}",
         help="The model then fills in typical sizes, as it does for missing values in the data")
@@ -156,8 +171,10 @@ with form_col, card("inputs"):
     st.session_state[sizes_key] = sizes
     # The model was trained on square feet
     gross, land = sizes["gross"]["sqft"], sizes["land"]["sqft"]
-    seed("pred_quarter", url_value("q", [1, 2, 3, 4], int) or 4)
+    keep("pred_quarter", url_value("q", [1, 2, 3, 4], int) or 4)
     quarter = c3.selectbox("Quarter of sale (2025)", [1, 2, 3, 4], key="pred_quarter", format_func=lambda q: f"Q{q}")
+
+INPUT_MEMORY.update({key: st.session_state[key] for key in inputs_used})
 
 # Keep the page address in step with the inputs (only what differs from the defaults), so it can be shared
 set_url(**{

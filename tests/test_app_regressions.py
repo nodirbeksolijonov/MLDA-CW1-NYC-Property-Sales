@@ -187,6 +187,84 @@ class SizesSurviveLeavingAHome(unittest.TestCase):
         self.assertEqual(estimate(at), price)
 
 
+class AllInputsSurviveNavigation(unittest.TestCase):
+    """Every predictor input keeps its value when another page is opened and the predictor reopened, and the
+    page address then still describes the same home, so a fresh session opened from it shows the same."""
+
+    def describe_home(self, at, unknown_size):
+        """Non-default values for every input (defaults: Queens, East New York in Brooklyn, first ZIP and class,
+        typical year, Q4, typical sizes, size known)."""
+        steps = [
+            lambda: at.selectbox(key="pred_borough").set_value("Brooklyn"),
+            lambda: at.selectbox(key="pred_nb_Brooklyn").set_value("BAY RIDGE"),
+            lambda: at.selectbox(key="pred_zip_Brooklyn_BAY RIDGE").set_value("11220"),
+            lambda: at.selectbox(key="pred_type").set_value("2-family"),
+            lambda: at.selectbox(key="pred_class_2-family").set_value("B3"),
+            lambda: area_input(at, "Year").set_value(1931),
+            lambda: at.selectbox(key="pred_quarter").set_value(2),
+            lambda: area_input(at, "Gross").set_value(2750 if area_input(at, "Gross").label.endswith("(ft²)") else 255),
+            lambda: area_input(at, "Land").set_value(2100 if area_input(at, "Land").label.endswith("(ft²)") else 195),
+        ]
+        if unknown_size:
+            steps.append(lambda: next(c for c in at.checkbox if c.label.startswith("Floor and land")).check())
+        for step in steps:
+            step()
+            run(at)
+
+    def snapshot(self, at):
+        sizes_box = next(c for c in at.checkbox if c.label.startswith("Floor and land"))
+        return {
+            "borough": at.selectbox(key="pred_borough").value,
+            "neighbourhood": at.selectbox(key="pred_nb_Brooklyn").value,
+            "zip": at.selectbox(key="pred_zip_Brooklyn_BAY RIDGE").value,
+            "type": at.selectbox(key="pred_type").value,
+            "class": at.selectbox(key="pred_class_2-family").value,
+            "year": area_input(at, "Year").value,
+            "quarter": at.selectbox(key="pred_quarter").value,
+            "floor": area_input(at, "Gross").value,
+            "land": area_input(at, "Land").value,
+            "size unknown": sizes_box.value,
+        }
+
+    def test_inputs_model_row_and_estimate_survive_leaving_and_returning(self):
+        for unit in ("ft²", "m²"):
+            for unknown_size in (False, True):
+                with self.subTest(unit=unit, unknown_size=unknown_size):
+                    at = open_page("views/predictor.py", {"unit": "m2"} if unit == "m²" else None)
+                    self.describe_home(at, unknown_size)
+                    before, sent, price = self.snapshot(at), model_input(at), estimate(at)
+                    self.assertEqual(before["size unknown"], unknown_size)
+                    self.assertEqual((sent["borough_name"], sent["neighborhood"], sent["zip_code"]),
+                                     ("Brooklyn", "BAY RIDGE", "11220"))
+                    self.assertEqual((sent["home_type"], sent["building_class_at_time_of_sale"],
+                                      sent["sale_quarter"]), ("2-family", "B3", 2))
+                    self.assertEqual(sent["building_age"], 2025 - 1931)
+                    if unknown_size:
+                        self.assertTrue(math.isnan(sent["log_gross_sqft"]))
+                    else:
+                        factor = SQFT_PER_M2 if unit == "m²" else 1
+                        floor = 2750 if unit == "ft²" else 255
+                        self.assertAlmostEqual(math.exp(sent["log_gross_sqft"]), floor * factor, places=6)
+
+                    # leave through two other pages, then come back
+                    for page in ("views/dashboard.py", "views/performance.py", "views/predictor.py"):
+                        at.switch_page(page)
+                        run(at)
+                    self.assertEqual(at.selectbox(key="pred_borough").value, "Brooklyn")   # checked first: the
+                    self.assertEqual(at.selectbox(key="pred_type").value, "2-family")      # other inputs depend on it
+                    self.assertEqual(self.snapshot(at), before)
+                    self.assertTrue(model_input(at).equals(sent))
+                    self.assertEqual(estimate(at), price)
+
+                    # the address written after returning opens the same home in a fresh session
+                    fresh = open_page("views/predictor.py", link(at))
+                    self.assertEqual(self.snapshot(fresh)["size unknown"], unknown_size)
+                    if not unknown_size:
+                        self.assertEqual(self.snapshot(fresh), before)
+                    self.assertTrue(model_input(fresh).equals(sent))
+                    self.assertEqual(estimate(fresh), price)
+
+
 class ComparablesStayInBorough(unittest.TestCase):
     """Bug 2: neighbourhood names repeat across boroughs (Sunnyside is in Queens and Staten Island)."""
 
