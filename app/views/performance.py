@@ -11,10 +11,11 @@ from utils import (BOROUGHS, FEATURE_LABELS, FINAL_MODEL_NAME, HIGHLIGHT, MUTED,
 comparison = load_results("model_comparison")
 test_pred = load_results("test_predictions")
 importance = load_results("permutation_importance")
+sensitivity = load_results("test_sensitivity")
 final = comparison.loc[FINAL_MODEL_NAME]
 
 page_header("Model performance",
-            f"Four core models compared, and the final {FINAL_MODEL_NAME} model evaluated on 2,800 unseen test sales")
+            f"Four core models compared, and the final {FINAL_MODEL_NAME} model evaluated on {len(test_pred):,} unseen test sales")
 
 k1, k2, k3, k4 = st.columns(4)
 k1.metric("Median error (test)", f"{final['test Median APE']:.1%}")
@@ -78,14 +79,22 @@ def model_comparison():
                                      "Test mean abs. error": "${:,.0f}", "Test R²": "{:.3f}"}, na_rep="–"),
                  width="stretch")
     st.caption("Errors are RMSE on the log price (lower is better). CV = 5-fold cross-validation on the training "
-               "set. Test scores come from one evaluation on the 2,800 test sales, after all choices were made.")
+               f"set. Test scores come from one evaluation on the {len(test_pred):,} test sales, after all choices "
+               "were made.")
+    every = sensitivity.loc["all test sales"]
+    st.caption(f"The test sales here are those that passed the outlier rule, which judges each sale by its own price "
+               f"per square foot, so the scores describe sales that look like market sales. On all "
+               f"{every['sales']:,.0f} test sales, including the "
+               f"{sensitivity.loc['excluded by the outlier rule', 'sales']:,.0f} removed as likely non-market sales, "
+               f"the same model has a median error of {every['Median APE']:.1%} and an RMSE (log) of "
+               f"{every['RMSE (log)']:.3f} (notebook Section 6, sensitivity check).")
     st.markdown(f"""
     - The two ensemble models are best and practically tied; both beat the linear baseline, KNN is weakest.
     - **{FINAL_MODEL_NAME}** was chosen for its best cross-validation score, its smaller gap between training and
-      validation error (less overfitting) and its much smaller saved size (1.5 MB vs about 35 MB for the Random Forest).
+      validation error (less overfitting) and its much smaller saved size (about 1 MB vs about 35 MB for the Random Forest).
     - Every model was scored on the test set once, after all choices were made. The picture is the same as on the
-      validation set: the two ensemble models tied, ahead of the linear baseline and KNN, and the final model's
-      error almost unchanged (0.266 on validation, 0.270 on test).
+      validation set: the two ensemble models close together, ahead of the linear baseline and KNN, and the final
+      model's error almost unchanged ({final['val RMSE (log)']:.3f} on validation, {final['test RMSE (log)']:.3f} on test).
     """)
 
 
@@ -171,10 +180,10 @@ def where_it_struggles():
             chart(fig)
     st.markdown("""
     - Bars **above zero** mean the model tends to **over-price** that group, bars below zero mean it under-prices.
-    - **Grouped by actual price**, the cheapest fifth looks over-priced by about 19% and the most expensive fifth
+    - **Grouped by actual price**, the cheapest fifth looks over-priced by about 22% and the most expensive fifth
       under-priced. Most of this is **regression to the mean**: the cheapest actual sales include homes that sold far
       below what similar homes fetch (probably family, distress or poor-condition sales the public record cannot identify).
-    - **Grouped by predicted price**, the bias is small in every band (−1% to −4%): when the model predicts a price,
+    - **Grouped by predicted price**, the bias is small in every band (0% to −5%): when the model predicts a price,
       such homes really sell for close to it. The slight under-pricing comes from the squared-error loss, which
       predicts the mean and is pulled down a little by those unusually cheap sales.
     - **Manhattan is under-priced**: it has very few 1–3 family sales, so the model pulls it towards the average.

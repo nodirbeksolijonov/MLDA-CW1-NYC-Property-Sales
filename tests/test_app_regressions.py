@@ -371,6 +371,85 @@ class ModelLabHistory(unittest.TestCase):
         self.assertEqual(history_rows(), 1)
 
 
+class ModelLabMatchesNotebook(unittest.TestCase):
+    """The lab must train on the notebook's split with the notebook's tuned settings. The split is made before the
+    outlier rule (4a.6), so it has to be read from the saved file, not rebuilt from the cleaned homes."""
+
+    COMPARISON = pd.read_csv(ROOT / "models" / "results" / "model_comparison.csv", index_col="model")
+    NOTEBOOK_NAMES = {"Linear Regression (Ridge)": "Linear (Ridge)", "K-Nearest Neighbours": "KNN",
+                      "Random Forest": "Random Forest", "Gradient Boosting": "Gradient Boosting"}
+
+    def test_tuned_settings_match_the_grid_search(self):
+        import ast
+        source = (ROOT / "app" / "views" / "lab.py").read_text()
+        tuned = ast.literal_eval(re.search(r"TUNED = (\{.*?\n\})", source, re.S).group(1))
+        for lab_name, nb_name in self.NOTEBOOK_NAMES.items():
+            best = ast.literal_eval(self.COMPARISON.loc[nb_name, "best params"])
+            for key, value in tuned[lab_name].items():
+                if key in best:   # n_estimators of the forest is fixed, not tuned
+                    self.assertEqual(value, best[key], f"{lab_name}: {key}")
+
+    def test_same_split_and_validation_score_as_the_notebook(self):
+        at = open_page("views/lab.py", timeout=300)
+        at.selectbox[0].set_value("Linear Regression (Ridge)")
+        run(at)
+        counts = HOMES["split"].value_counts()
+        self.assertTrue(any(f"trained on the {counts['train']:,} training sales and scored on the "
+                            f"{counts['validation']:,} validation sales" in c.value for c in at.caption))
+        next(b for b in at.button if b.label == "Train the model").click()
+        run(at)
+        shown = next(d.value for d in at.dataframe if "Validation RMSE (log)" in d.value.columns)
+        self.assertAlmostEqual(shown["Validation RMSE (log)"].iloc[0],
+                               self.COMPARISON.loc["Linear (Ridge)", "val RMSE (log)"], places=6)
+
+
+class SensitivityCoversTheWholeTestPartition(unittest.TestCase):
+    """The notebook's sensitivity check scores the frozen final model on the original test partition (made before
+    the outlier rule): every original test sale exactly once, split into retained and excluded sales."""
+
+    RESULTS = ROOT / "models" / "results"
+
+    def setUp(self):
+        self.split = pd.read_csv(self.RESULTS / "split_before_outlier_rule.csv", index_col="row_id")
+        self.all_test = pd.read_csv(self.RESULTS / "test_predictions_all.csv", index_col="row_id")
+        self.summary = pd.read_csv(self.RESULTS / "test_sensitivity.csv", index_col="population")
+
+    def test_every_original_test_row_exactly_once(self):
+        self.assertTrue(self.split.index.is_unique)
+        self.assertTrue(self.all_test.index.is_unique)
+        original_test = set(self.split.index[self.split["split"] == "test"])
+        self.assertEqual(set(self.all_test.index), original_test)
+        self.assertEqual(len(self.all_test), len(original_test))
+        # retained = the test sales in the cleaned data; excluded = the test sales the outlier rule removed
+        homes = HOMES.set_index("row_id")
+        retained = set(self.all_test.index[self.all_test["population"] == "retained"])
+        excluded = set(self.all_test.index[self.all_test["population"] == "excluded"])
+        self.assertEqual(retained, set(homes.index[homes["split"] == "test"]))
+        self.assertEqual(excluded, set(self.split.index[(self.split["split"] == "test")
+                                                        & self.split["removed_by_outlier_rule"]]))
+        self.assertFalse(excluded & set(homes.index))
+        # the split before the rule covers every cleaned home with the same split, plus the removed homes
+        kept = self.split[~self.split["removed_by_outlier_rule"]]
+        self.assertEqual(set(kept.index), set(homes.index))
+        self.assertTrue((kept["split"] == homes.loc[kept.index, "split"]).all())
+
+    def test_same_frozen_model_and_consistent_counts(self):
+        main = pd.read_csv(self.RESULTS / "test_predictions.csv", index_col="row_id")
+        retained = self.all_test[self.all_test["population"] == "retained"]
+        self.assertEqual(set(retained.index), set(main.index))
+        diff = (retained["predicted"] - main.loc[retained.index, "predicted"]).abs().max()
+        self.assertLess(diff, 0.01)   # the same model gives the same predictions for the retained sales
+        counts = self.all_test["population"].value_counts()
+        self.assertEqual(self.summary.loc["retained (main evaluation)", "sales"], counts["retained"])
+        self.assertEqual(self.summary.loc["excluded by the outlier rule", "sales"], counts["excluded"])
+        self.assertEqual(self.summary.loc["all test sales", "sales"], len(self.all_test))
+
+    def test_performance_page_states_the_population(self):
+        at = open_page("views/performance.py")
+        caption = next(c.value for c in at.caption if c.value.startswith("The test sales here are those that passed"))
+        self.assertIn(f"On all {len(self.all_test):,} test sales", caption)
+
+
 class EarlierFixesStillHold(unittest.TestCase):
     """Earlier fixes that the size changes must not break."""
 
@@ -392,6 +471,44 @@ class EarlierFixesStillHold(unittest.TestCase):
         at = open_page("views/predictor.py")
         self.assertTrue(any(c.value.startswith("The ranges come from the model's cross-validation errors")
                             for c in at.caption))
+
+
+class RangesPerBorough(unittest.TestCase):
+    """The model is less accurate in some boroughs, so each borough's ranges come from its own CV errors."""
+
+    RANGES = pd.read_csv(ROOT / "models" / "results" / "price_ranges.csv", index_col="borough")
+
+    @staticmethod
+    def shown_ranges(at):
+        """(low, high) of the 50% and 80% ranges on the estimate card, in dollars."""
+        card = next(b for b in bodies(at.main) if 'class="estimate"' in b)
+
+        def dollars(text):
+            value = float(re.sub(r"[$,kM]", "", text))
+            return value * (1e6 if text.endswith("M") else 1e3 if text.endswith("k") else 1)
+
+        found = {}
+        for label in ["target 50% of sales", "target 80% of sales"]:
+            low, high = re.search(label + r"</span><b>([^<]+) – ([^<]+)</b>", card).groups()
+            found[label] = dollars(low), dollars(high)
+        return found
+
+    def test_each_borough_uses_its_own_ranges(self):
+        widths = {}
+        for borough in ["Brooklyn", "Staten Island", "Manhattan"]:
+            at = open_page("views/predictor.py", {"borough": borough})
+            shown = self.shown_ranges(at)
+            for label, column in [("target 50% of sales", "50% range"), ("target 80% of sales", "80% range")]:
+                low, high = shown[label]
+                # high / low of the shown range matches this borough's calibrated width (money() rounds to 3 digits)
+                self.assertAlmostEqual(high / low, self.RANGES.loc[borough, f"{column} high end / low end"],
+                                       delta=0.03, msg=f"{borough} {column}")
+            widths[borough] = shown["target 80% of sales"][1] / shown["target 80% of sales"][0]
+            caption = next(c.value for c in at.caption if c.value.startswith("The ranges come from"))
+            self.assertIn(f"test sales in {borough}", caption)
+            self.assertEqual("(few sales" in caption, borough == "Manhattan")
+        self.assertLess(widths["Staten Island"], widths["Brooklyn"])
+        self.assertLess(widths["Brooklyn"], widths["Manhattan"])
 
 
 if __name__ == "__main__":

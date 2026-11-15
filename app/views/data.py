@@ -61,7 +61,7 @@ scikit-learn pipeline, so no information from the validation or test sets leaks 
 st.subheader("Limitations")
 st.markdown(f"""
 - The public record has **no information on condition, renovation, views or exact position** below
-  ZIP-code level, which is why a typical error of about 14% remains.
+  ZIP-code level, which is why a typical error of about 13% remains.
 - **Manhattan** has very few 1–3 family sales ({(homes['borough_name'] == 'Manhattan').sum()} after cleaning),
   so predictions there are much less reliable.
 - The model reflects **2025 prices** and would need re-training on newer sales as the market changes.

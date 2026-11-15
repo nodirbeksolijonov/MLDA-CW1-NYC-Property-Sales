@@ -15,9 +15,12 @@ from utils import (BOROUGHS, BUILDING_CLASSES, HIGHLIGHT, HOME_TYPES, MUTED, SQF
 homes = load_homes()
 model = load_model()
 # Errors behind the price ranges: out-of-fold cross-validation errors on the training and validation homes,
-# and the share of test sales that fell inside each range (notebook Section 6.2)
+# and the share of test sales that fell inside each range (notebook Section 6.2). The model is less accurate in
+# some boroughs than in others, so each borough gets ranges from its own errors.
 cv_res = load_results("cv_residuals")["residual_log"]
-range_check = load_results("price_ranges")["share of test sales inside"]
+cv_res_borough = homes.loc[cv_res.index, "borough_name"]
+error_quantiles = cv_res.groupby(cv_res_borough).quantile([0.10, 0.25, 0.75, 0.90]).unstack()
+range_check = load_results("price_ranges")
 
 page_header("Price predictor",
             "Estimate the 2025 sale price of a 1–3 family home with the final Gradient Boosting model")
@@ -227,10 +230,11 @@ X = build_features(borough, neighborhood, zip_code, home_type, building_class,
                    gross if size_known else None, land if size_known else None, year_built, quarter)
 estimate = float(np.exp(timed_predict(X, "estimate")[0]))
 
-# Realistic range from the model's cross-validation errors (the test set is used only to check it):
+# Realistic range from the model's cross-validation errors in this borough (the test set is used only to check it):
 # actual = predicted / exp(residual), so residual quantiles turn into a price range
-low50, high50 = estimate / np.exp(cv_res.quantile([0.75, 0.25]))
-low80, high80 = estimate / np.exp(cv_res.quantile([0.90, 0.10]))
+err_q = error_quantiles.loc[borough]
+low50, high50 = estimate / np.exp(err_q[[0.75, 0.25]].values)
+low80, high80 = estimate / np.exp(err_q[[0.90, 0.10]].values)
 
 
 def position(price):
@@ -249,17 +253,22 @@ with result_col:
     <div class="marker" style="left: {position(estimate):.1f}%"></div>
   </div>
   <div class="ends"><span>{money(low80)}</span><span>{money(high80)}</span></div>
-  <div class="row"><span>Likely range · 50% of sales</span><b>{money(low50)} – {money(high50)}</b></div>
-  <div class="row"><span>Wide range · 80% of sales</span><b>{money(low80)} – {money(high80)}</b></div>
+  <div class="row"><span>Likely range · target 50% of sales</span><b>{money(low50)} – {money(high50)}</b></div>
+  <div class="row"><span>Wide range · target 80% of sales</span><b>{money(low80)} – {money(high80)}</b></div>
 </div>""")
-    st.caption(f"The ranges come from the model's cross-validation errors on the {len(cv_res):,} training and "
-               f"validation sales, each predicted by a model that had not seen it. Checked once on test sales it had "
-               f"never seen: "
-               f"{range_check['50% range']:.0%} fell inside the 50% range and {range_check['80% range']:.0%} inside "
-               f"the wide range.")
+    check = range_check.loc[borough]
+    few = " (few sales, so these shares are only rough)" if check["test sales"] < 100 else ""
+    st.caption(f"The ranges come from the model's cross-validation errors on the "
+               f"{(cv_res_borough == borough).sum():,} training and validation sales in {borough}, each predicted by "
+               f"a model that had not seen it. They aim to contain 50% and 80% of sales; the share actually inside "
+               f"may differ. Of the {check['test sales']:,.0f} test sales in {borough}{few}, "
+               f"{check['50% range share of test sales inside']:.0%} fell inside the 50% range and "
+               f"{check['80% range share of test sales inside']:.0%} inside the wide range. These test sales also "
+               f"informed the choice of separate ranges per borough, so this is a rough check, not an independent "
+               f"confirmation.")
 
     if borough == "Manhattan":
-        st.warning("Manhattan has very few 1–3 family sales (the model's median error there is about 20%), "
+        st.warning("Manhattan has very few 1–3 family sales (the model's median error there is about 18%), "
                    "so treat this estimate with extra caution.")
     if nb_counts[neighborhood] < 5:
         st.warning(f"Only {nb_counts[neighborhood]} sale(s) in {neighborhood.title()} in 2025, so the model knows "

@@ -14,7 +14,7 @@ from sklearn.ensemble import HistGradientBoostingRegressor, RandomForestRegresso
 from sklearn.impute import MissingIndicator, SimpleImputer
 from sklearn.linear_model import Ridge
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
-from sklearn.model_selection import KFold, train_test_split
+from sklearn.model_selection import KFold
 from sklearn.neighbors import KNeighborsRegressor
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, OrdinalEncoder, StandardScaler, TargetEncoder
@@ -36,10 +36,10 @@ LOCATION_OPTIONS = {   # label -> columns that are target-encoded
 }
 # The settings found by the grid search in the notebook (Section 5)
 TUNED = {
-    "Linear Regression (Ridge)": {"alpha": 0.1},
+    "Linear Regression (Ridge)": {"alpha": 10},
     "K-Nearest Neighbours": {"n_neighbors": 31, "weights": "distance"},
     "Random Forest": {"n_estimators": 300, "max_features": 0.25, "min_samples_leaf": 3},
-    "Gradient Boosting": {"learning_rate": 0.01, "max_iter": 1000, "max_leaf_nodes": 31, "min_samples_leaf": 20},
+    "Gradient Boosting": {"learning_rate": 0.01, "max_iter": 1500, "max_leaf_nodes": 15, "min_samples_leaf": 50},
 }
 ABOUT = {
     "Linear Regression (Ridge)": "A straight-line model: each feature adds or subtracts a fixed amount. Fast and easy "
@@ -57,8 +57,9 @@ ABOUT = {
 def modelling_data():
     """Features engineered as in notebook Section 4b, and the training and validation rows of Section 4c.
 
-    The split is rebuilt with the notebook's code and seed rather than read from the saved file, so the rows come
-    in the same order as in the notebook and a model trained here gets the same scores as there."""
+    The split is read from the saved file (the notebook makes it in 4a.6, before the outlier rule, so it cannot be
+    rebuilt from the cleaned homes alone). The file keeps the notebook's row order, so a model trained here gets the
+    same scores as there."""
     homes = load_homes()
     X = pd.DataFrame({
         "log_gross_sqft": np.log(homes["gross_square_feet"]),
@@ -74,11 +75,8 @@ def modelling_data():
         "zip_code": homes["zip_code"],
     })
     price = homes["sale_price"]
-    rows = np.arange(len(homes))
-    band = pd.qcut(np.log(price), q=10, labels=False)   # 10 price bands, used only to stratify the split
-    train, rest, _, band_rest = train_test_split(rows, band, test_size=0.30, stratify=band, random_state=RANDOM_STATE)
-    val, _ = train_test_split(rest, test_size=0.50, stratify=band_rest, random_state=RANDOM_STATE)
-    return X, price, train, val
+    rows, split = np.arange(len(homes)), homes["split"].to_numpy()
+    return X, price, rows[split == "train"], rows[split == "validation"]
 
 
 def make_preprocessor(scale: bool, location: list) -> ColumnTransformer:
