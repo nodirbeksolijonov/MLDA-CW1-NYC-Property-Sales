@@ -76,8 +76,8 @@ SECTIONS = [
      "Describe a home and get an estimated 2025 sale price, with a realistic range and comparable sales "
      "from the same neighbourhood."),
     ("performance", ":material/query_stats:", "Model performance",
-     "How the four tuned models compare, how accurate the final model is on unseen sales, where it "
-     "struggles and which features drive it."),
+     "How the four core models compare, how accurate the final model is on unseen sales, where it "
+     "struggles and which features drive it. XGBoost and LightGBM were also evaluated in the notebook."),
     ("data", ":material/description:", "Data & method",
      "Where the data comes from, how it was cleaned and what the model can and cannot do."),
 ]
@@ -95,8 +95,9 @@ STEPS = [
     ("Preparation", "Errors and non-market sales removed, features engineered (building age, log sizes, floor "
                     "area ratio), a stratified 70 / 15 / 15 train / validation / test split, and a leakage-free "
                     "preprocessing pipeline."),
-    ("Models", "Linear Regression (Ridge), K-Nearest Neighbours, Random Forest and Histogram Gradient Boosting, "
-               "each tuned with 5-fold cross-validated grid search."),
+    ("Models", "Four core models: Linear Regression (Ridge), K-Nearest Neighbours, Random Forest and Histogram "
+               "Gradient Boosting, each tuned with 5-fold cross-validated grid search. XGBoost and LightGBM were "
+               "also evaluated in the notebook."),
     ("Final model", f"<b>{FINAL_MODEL_NAME}</b>, re-trained on train + validation and evaluated once on the "
                     "test set."),
 ]

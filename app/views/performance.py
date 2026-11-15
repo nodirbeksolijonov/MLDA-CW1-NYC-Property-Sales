@@ -14,7 +14,7 @@ importance = load_results("permutation_importance")
 final = comparison.loc[FINAL_MODEL_NAME]
 
 page_header("Model performance",
-            f"Four tuned models compared, and the final {FINAL_MODEL_NAME} model evaluated on 2,800 unseen test sales")
+            f"Four core models compared, and the final {FINAL_MODEL_NAME} model evaluated on 2,800 unseen test sales")
 
 k1, k2, k3, k4 = st.columns(4)
 k1.metric("Median error (test)", f"{final['test Median APE']:.1%}")
@@ -27,7 +27,8 @@ k4.metric("RMSE on log price (test)", f"{final['test RMSE (log)']:.3f}")
 
 def model_comparison():
     # ---- Model comparison ----
-    st.subheader("Comparing the four models")
+    st.subheader("Comparing the four core models")
+    st.caption("Four core models shown here; XGBoost and LightGBM also evaluated in the notebook.")
     cv = comparison["CV RMSE (log)"]
     takeaways([
         ("Best in cross-validation", cv.idxmin(), f"RMSE {cv.min():.4f} on the log price"),
@@ -35,7 +36,7 @@ def model_comparison():
          f"{comparison.loc['Linear (Ridge)', 'val Median APE']:.1%} → {final['val Median APE']:.1%}",
          "Median error on the validation set"),
         ("Gap between best and worst model", f"{cv.max() - cv.min():.4f}",
-         "The four models are close: the data limits accuracy more than the algorithm"),
+         "The four core models are close: the data limits accuracy more than the algorithm"),
     ])
     colors = {m: HIGHLIGHT if m == FINAL_MODEL_NAME else MUTED for m in comparison.index}
     left, right = st.columns(2)
