@@ -4,7 +4,7 @@ Coursework 1 for **6COSC017C Machine Learning and Data Analytics**.
 
 An end-to-end machine learning project that predicts the sale price of 1–3 family
 homes in New York City from their physical characteristics, location and sale timing,
-and identifies which factors drive price the most.
+and shows which features the model relies on most.
 
 **Live app:** https://nycprices.streamlit.app/
 

@@ -60,7 +60,7 @@ records, cleaned and modelled in the accompanying Jupyter notebook.
 """)
 
 c1, c2, c3, c4 = st.columns(4)
-c1.metric("Homes analysed", f"{len(homes):,}", help="Market sales after cleaning (non-market transfers removed)")
+c1.metric("Homes analysed", f"{len(homes):,}", help="Sales of at least $10k after cleaning (sales with an unusually low price per sq ft, flagged as potentially non-market, removed)")
 c2.metric("Median sale price", money(homes["sale_price"].median()))
 c3.metric("Typical prediction error", f"{final['test Median APE']:.1%}",
           help="Median absolute percentage error of the final model on the unseen test set")
@@ -92,7 +92,7 @@ st.subheader("How the model was built")
 STEPS = [
     ("Data", f"85,068 sales records from the five borough files, narrowed to {len(homes):,} genuine "
              "1–3 family market sales."),
-    ("Preparation", "Errors and non-market sales removed, features engineered (building age, log sizes, floor "
+    ("Preparation", "Errors and potentially non-market sales removed, features engineered (building age, log sizes, floor "
                     "area ratio), a stratified 70 / 15 / 15 train / validation / test split, and a leakage-free "
                     "preprocessing pipeline."),
     ("Models", "Four core models: Linear Regression (Ridge), K-Nearest Neighbours, Random Forest and Histogram "

@@ -85,7 +85,7 @@ def model_comparison():
     st.caption(f"The test sales here are those that passed the outlier rule, which judges each sale by its own price "
                f"per square foot, so the scores describe sales that look like market sales. On all "
                f"{every['sales']:,.0f} test sales, including the "
-               f"{sensitivity.loc['excluded by the outlier rule', 'sales']:,.0f} removed as likely non-market sales, "
+               f"{sensitivity.loc['excluded by the outlier rule', 'sales']:,.0f} flagged by the rule as potentially non-market, "
                f"the same model has a median error of {every['Median APE']:.1%} and an RMSE (log) of "
                f"{every['RMSE (log)']:.3f} (notebook Section 6, sensitivity check).")
     st.markdown(f"""
@@ -182,7 +182,7 @@ def where_it_struggles():
     - Bars **above zero** mean the model tends to **over-price** that group, bars below zero mean it under-prices.
     - **Grouped by actual price**, the cheapest fifth looks over-priced by about 22% and the most expensive fifth
       under-priced. Most of this is **regression to the mean**: the cheapest actual sales include homes that sold far
-      below what similar homes fetch (probably family, distress or poor-condition sales the public record cannot identify).
+      below what similar homes fetch (possibly family, distress or poor-condition sales; the public record does not say).
     - **Grouped by predicted price**, the bias is small in every band (0% to −5%): when the model predicts a price,
       such homes really sell for close to it. The slight under-pricing comes from the squared-error loss, which
       predicts the mean and is pulled down a little by those unusually cheap sales.
@@ -192,11 +192,11 @@ def where_it_struggles():
 
 def price_drivers():
     # ---- Feature importance ----
-    st.subheader("Which features drive the predictions?")
+    st.subheader("Which features does the model rely on?")
     d = importance.rename(index=FEATURE_LABELS).sort_values("mean").reset_index()
     location_share = importance.loc[["neighborhood", "zip_code", "borough_name"], "mean"].sum() / importance["mean"].sum()
     takeaways([
-        ("Strongest driver", d["feature"].iloc[-1], f"Shuffling it raises the error by {d['mean'].iloc[-1]:.3f}"),
+        ("Relied on most", d["feature"].iloc[-1], f"Shuffling it raises the error by {d['mean'].iloc[-1]:.3f}"),
         ("Location in total", f"{location_share:.0%}",
          "Share of the total importance from neighbourhood, ZIP code and borough"),
         ("Least useful feature", d["feature"].iloc[0], "Shuffling it barely changes the error"),
@@ -208,7 +208,7 @@ def price_drivers():
                       bargap=0.45)
     chart(fig)
     st.caption("Each feature is shuffled 10 times; the bar is the average increase in error and the line its spread. "
-               "Location (neighbourhood and ZIP code) dominates, together with building size. The two location columns overlap, so each looks less important alone than location really is.")
+               "The model relies most on location (neighbourhood and ZIP code), then building size. This shows what the fitted model uses, not what causes prices. The two location columns overlap, so each looks less important alone than location really is.")
 
 
 # ---- Tabs. Only the open tab is computed, and it is kept in the page address so a link opens the same view ----
@@ -216,7 +216,7 @@ TABS = {   # name in the address -> (label, content)
     "comparison": (":material/leaderboard: Model comparison", model_comparison),
     "accuracy": (":material/scatter_plot: Predicted vs actual", predicted_vs_actual),
     "bias": (":material/balance: Where it struggles", where_it_struggles),
-    "drivers": (":material/key: What drives the price", price_drivers),
+    "drivers": (":material/key: What the model relies on", price_drivers),
 }
 # The starting tab comes from the page address only when the page is opened (see the note in dashboard.py)
 if "perf_tab" not in st.session_state:

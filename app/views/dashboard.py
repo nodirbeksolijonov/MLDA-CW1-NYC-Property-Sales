@@ -365,7 +365,7 @@ def feature_correlations():
                       plot_bgcolor="rgba(0,0,0,0)")
     chart(fig)
     st.caption("Neighbourhood, ZIP code and borough are not shown because they are categories, not numbers, yet "
-               "location is the strongest driver of price (see the feature importance on the Model performance page). "
+               "location is the information the model relies on most (see the feature importance on the Model performance page). "
                "Try filtering by borough: the link between size and price differs between boroughs. Homes with no "
                "recorded size are left out of the pairs that use size."
                + (f" Not shown because they have only one value with these filters: {', '.join(constant)}."

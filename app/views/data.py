@@ -34,8 +34,9 @@ st.markdown("""
   recorded features no longer describe what was sold).
 - **Removed multi-lot package sales**: several lots sold together for one total price, recorded on every lot.
 - **Removed very low price-per-square-foot sales** within each borough (lower IQR fence on the log scale):
-  these are almost always non-market sales. Very high values were checked and kept, since they are real
-  luxury homes in premium neighbourhoods.
+  the records do not say what kind of transaction these were, so they are treated as **flagged by the rule**
+  (potentially non-market, such as family or distressed sales). Very high values were checked and kept, since
+  they are plausible luxury homes in premium neighbourhoods.
 - Corrected impossible unit counts and floor areas, and dropped empty, constant, identifier and post-sale columns.
 """)
 
@@ -61,7 +62,8 @@ scikit-learn pipeline, so no information from the validation or test sets leaks 
 st.subheader("Limitations")
 st.markdown(f"""
 - The public record has **no information on condition, renovation, views or exact position** below
-  ZIP-code level, which is why a typical error of about 13% remains.
+  ZIP-code level. This is a plausible reason for part of the typical error of about 13%, but the data cannot
+  show how much.
 - **Manhattan** has very few 1–3 family sales ({(homes['borough_name'] == 'Manhattan').sum()} after cleaning),
   so predictions there are much less reliable.
 - The model reflects **2025 prices** and would need re-training on newer sales as the market changes.
