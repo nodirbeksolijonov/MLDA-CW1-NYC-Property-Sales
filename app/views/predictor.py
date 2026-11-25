@@ -141,7 +141,8 @@ with form_col, card("inputs"):
     keep(f"pred_unknown_{context}", {"1": True, "0": False}.get(st.query_params.get("unknown"), unknown_default))
     size_known = not size_box.checkbox(
         "Floor and land area unknown", key=f"pred_unknown_{context}",
-        help="The model then fills in typical sizes, as it does for missing values in the data")
+        help="The model then fills in typical sizes, as it does for missing values in the data. Areas typed in m² "
+             "are converted to ft² first, so the estimate is the same in either unit.")
 
     # Sizes are kept as exact square feet: the model and shared links use that number, and the inputs show it
     # rounded in the chosen unit. Switching the unit therefore never changes the size itself.
@@ -228,6 +229,7 @@ def timed_predict(rows, what):
 
 X = build_features(borough, neighborhood, zip_code, home_type, building_class,
                    gross if size_known else None, land if size_known else None, year_built, quarter)
+st.session_state["pred_model_row"] = X   # not shown on the page; the regression tests read the row the model got
 estimate = float(np.exp(timed_predict(X, "estimate")[0]))
 
 # Realistic range from the model's cross-validation errors in this borough (the test set is used only to check it):
@@ -353,10 +355,3 @@ with comps_slot.container():
         else:
             st.caption("Comparables: same neighbourhood and home type. The size is unknown, so sales are not "
                        "filtered by size; the 10 most recent sales with a recorded size are shown.")
-
-with st.expander("What the model receives"):
-    st.dataframe(X, hide_index=True, width="stretch")
-    st.caption("Sizes enter the model as the log of square feet, as in the notebook; areas typed in m² are "
-               "converted to ft² first, so the estimate is the same in either unit.")
-    st.caption("Sizes are log-transformed and building age is computed exactly as in the notebook. "
-               "The saved pipeline then imputes, scales and encodes these values before the model predicts.")

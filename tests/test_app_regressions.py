@@ -55,8 +55,8 @@ def estimate(at):
 
 
 def model_input(at):
-    """The row the model received (the "What the model receives" table)."""
-    return next(d.value for d in at.dataframe if "log_gross_sqft" in d.value.columns).iloc[0]
+    """The row the model received (kept in session state; it is not shown on the page)."""
+    return at.session_state["pred_model_row"].iloc[0]
 
 
 def area_input(at, field):
