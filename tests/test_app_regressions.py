@@ -444,10 +444,22 @@ class SensitivityCoversTheWholeTestPartition(unittest.TestCase):
         self.assertEqual(self.summary.loc["excluded by the outlier rule", "sales"], counts["excluded"])
         self.assertEqual(self.summary.loc["all test sales", "sales"], len(self.all_test))
 
-    def test_performance_page_states_the_population(self):
-        at = open_page("views/performance.py")
-        caption = next(c.value for c in at.caption if c.value.startswith("The test sales here are those that passed"))
-        self.assertIn(f"On all {len(self.all_test):,} test sales", caption)
+    def test_headlines_use_all_test_sales(self):
+        """The general performance figures are those on all original test sales (read from the results file),
+        with the retained-sales figure alongside."""
+        every, retained = self.summary.loc["all test sales"], self.summary.loc["retained (main evaluation)"]
+        self.assertEqual(every["sales"], len(self.all_test))
+        perf = open_page("views/performance.py")
+        metric = next(m for m in perf.metric if m.label == "Median error (test)")
+        self.assertEqual(metric.value, f"{every['Median APE']:.1%}")
+        self.assertIn(f"{retained['Median APE']:.1%}", metric.help)
+        self.assertTrue(any(c.value.startswith(f"All {len(self.all_test):,} sales of the test set") for c in perf.caption))
+        groups = next(d.value for d in perf.dataframe if "Test sales" in d.value.columns)
+        self.assertEqual(list(groups["Sales"]), [every["sales"], retained["sales"],
+                                                 self.summary.loc["excluded by the outlier rule", "sales"]])
+        home = open_page("views/home.py")
+        self.assertEqual(next(m for m in home.metric if m.label == "Typical prediction error").value,
+                         f"{every['Median APE']:.1%}")
 
 
 class EarlierFixesStillHold(unittest.TestCase):

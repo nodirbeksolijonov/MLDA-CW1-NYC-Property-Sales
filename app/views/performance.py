@@ -13,15 +13,22 @@ test_pred = load_results("test_predictions")
 importance = load_results("permutation_importance")
 sensitivity = load_results("test_sensitivity")
 final = comparison.loc[FINAL_MODEL_NAME]
+# General performance = all sales of the original test partition; "retained" = those that also passed the outlier rule
+every, retained = sensitivity.loc["all test sales"], sensitivity.loc["retained (main evaluation)"]
+flagged = sensitivity.loc["excluded by the outlier rule"]
 
 page_header("Model performance",
-            f"Four core models compared, and the final {FINAL_MODEL_NAME} model evaluated on {len(test_pred):,} unseen test sales")
+            f"Four core models compared, and the final {FINAL_MODEL_NAME} model evaluated on {every['sales']:,.0f} unseen test sales")
 
 k1, k2, k3, k4 = st.columns(4)
-k1.metric("Median error (test)", f"{final['test Median APE']:.1%}")
-k2.metric("Mean absolute error (test)", money(final["test MAE ($)"]))
-k3.metric("R² on log price (test)", f"{final['test R² (log)']:.3f}")
-k4.metric("RMSE on log price (test)", f"{final['test RMSE (log)']:.3f}")
+k1.metric("Median error (test)", f"{every['Median APE']:.1%}", help=f"{retained['Median APE']:.1%} on the retained sales")
+k2.metric("Mean error (test)", f"{every['MAPE']:.1%}", help=f"Mean absolute percentage error; {retained['MAPE']:.1%} on the retained sales")
+k3.metric("R² on log price (test)", f"{every['R² (log)']:.2f}", help=f"{retained['R² (log)']:.2f} on the retained sales")
+k4.metric("RMSE on log price (test)", f"{every['RMSE (log)']:.3f}", help=f"{retained['RMSE (log)']:.3f} on the retained sales")
+st.caption(f"All {every['sales']:,.0f} sales of the test set, which had already passed the scope and cleaning rules "
+           f"(1–3 family homes, at least $10k, no change of building class, no multi-lot package sales). "
+           f"The {retained['sales']:,.0f} retained sales are those that also passed the low price-per-square-foot rule; "
+           "see **Which test sales** below.")
 
 # ---- The four parts of the page, one function each. They are grouped into tabs at the end of the file ----
 
@@ -37,7 +44,7 @@ def model_comparison():
          f"{comparison.loc['Linear (Ridge)', 'val Median APE']:.1%} → {final['val Median APE']:.1%}",
          "Median error on the validation set"),
         ("Gap between best and worst model", f"{cv.max() - cv.min():.4f}",
-         "The four core models are close: the data limits accuracy more than the algorithm"),
+         "The four core models are close: switching between them gains little"),
     ])
     colors = {m: HIGHLIGHT if m == FINAL_MODEL_NAME else MUTED for m in comparison.index}
     left, right = st.columns(2)
@@ -79,15 +86,28 @@ def model_comparison():
                                      "Test mean abs. error": "${:,.0f}", "Test R²": "{:.3f}"}, na_rep="–"),
                  width="stretch")
     st.caption("Errors are RMSE on the log price (lower is better). CV = 5-fold cross-validation on the training "
-               f"set. Test scores come from one evaluation on the {len(test_pred):,} test sales, after all choices "
-               "were made.")
-    every = sensitivity.loc["all test sales"]
-    st.caption(f"The test sales here are those that passed the outlier rule, which judges each sale by its own price "
-               f"per square foot, so the scores describe sales that look like market sales. On all "
-               f"{every['sales']:,.0f} test sales, including the "
-               f"{sensitivity.loc['excluded by the outlier rule', 'sales']:,.0f} flagged by the rule as potentially non-market, "
-               f"the same model has a median error of {every['Median APE']:.1%} and an RMSE (log) of "
-               f"{every['RMSE (log)']:.3f} (notebook Section 6, sensitivity check).")
+               f"set. Test scores come from one evaluation on the {len(test_pred):,} retained test sales, after all "
+               "choices were made.")
+
+    st.subheader("Which test sales")
+    groups = pd.DataFrame({"Test sales": ["All test sales", "Retained (passed the low price-per-sq-ft rule)",
+                                          "Flagged by the rule"],
+                           "Sales": [every["sales"], retained["sales"], flagged["sales"]],
+                           "Median error": [every["Median APE"], retained["Median APE"], flagged["Median APE"]],
+                           "Mean error": [every["MAPE"], retained["MAPE"], flagged["MAPE"]],
+                           "RMSE (log)": [every["RMSE (log)"], retained["RMSE (log)"], flagged["RMSE (log)"]]})
+    st.dataframe(groups.style.format({"Sales": "{:,.0f}", "Median error": "{:.1%}", "Mean error": "{:.1%}",
+                                      "RMSE (log)": "{:.3f}"}), hide_index=True, width="stretch")
+    st.markdown(f"""
+    - **All test sales** is the general figure: someone asking for a prediction cannot know whether their sale would
+      pass the low price-per-square-foot rule, because the rule uses the sale's own price.
+    - The **retained** sales are those that look like market sales. The model comparison above and the other tabs
+      use them.
+    - **Why {flagged['sales']:,.0f} sales move the mean error so much more than the median:** the flagged sales are
+      only {flagged['sales'] / every['sales']:.1%} of the test sales, but the model predicts about
+      {1 + flagged['bias']:.1f} times their recorded price, so they add a large share of the total error. A mean counts
+      every error at full size; a median only looks at the middle sale, which barely moves.
+    """)
     st.markdown(f"""
     - The two ensemble models are best and practically tied; both beat the linear baseline, KNN is weakest.
     - **{FINAL_MODEL_NAME}** was chosen for its best cross-validation score, its smaller gap between training and
@@ -101,6 +121,7 @@ def model_comparison():
 def predicted_vs_actual():
     # ---- Predicted vs actual ----
     st.subheader("Predicted vs actual prices on the test set")
+    st.caption(f"The {len(test_pred):,} retained test sales (those that passed the low price-per-square-foot rule).")
     borough = st.selectbox("Show borough", ["All boroughs"] + BOROUGHS)
     d = test_pred if borough == "All boroughs" else test_pred[test_pred["borough_name"] == borough]
     takeaways([
@@ -145,6 +166,7 @@ def where_it_struggles():
 
 
     st.subheader("Where the model is accurate and where it struggles")
+    st.caption(f"On the {len(test_pred):,} retained test sales (those that passed the low price-per-square-foot rule).")
     bias_notes = st.container()   # filled below, once the errors per borough are computed
     band_by = st.radio("Form the price bands from the", ["actual price", "predicted price"], horizontal=True,
                        help="Grouping by actual price makes cheap sales look over-priced and expensive ones under-priced "
@@ -202,7 +224,7 @@ def price_drivers():
         ("Least useful feature", d["feature"].iloc[0], "Shuffling it barely changes the error"),
     ])
     fig = px.bar(d, x="mean", y="feature", orientation="h", error_x="std", color_discrete_sequence=[HIGHLIGHT],
-                 title="Permutation importance on the test set")
+                 title="Permutation importance on the retained test sales")
     fig.update_traces(hovertemplate="%{y}: +%{x:.4f} RMSE when shuffled<extra></extra>")
     fig.update_layout(xaxis_title="Increase in test RMSE (log price) when the feature is shuffled", yaxis_title=None,
                       bargap=0.45)

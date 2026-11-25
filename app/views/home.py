@@ -7,6 +7,9 @@ from utils import FINAL_MODEL_NAME, card, load_homes, load_results, load_zip_are
 homes = load_homes()
 comparison = load_results("model_comparison")
 final = comparison.loc[FINAL_MODEL_NAME]
+# General performance = all sales of the original test partition; "retained" = those that also passed the outlier rule
+sensitivity = load_results("test_sensitivity")
+every, retained = sensitivity.loc["all test sales"], sensitivity.loc["retained (main evaluation)"]
 
 @st.cache_data
 def hero_map():
@@ -42,7 +45,7 @@ with st.container(key="hero"):
 <div class="eyebrow">Machine Learning and Data Analytics coursework · Student 00017544</div>
 <h1 class="hero-title">What is a New York home worth?</h1>
 <p class="hero-lead"><b>{len(homes):,}</b> qualifying sales of one- to three-family homes in New York City in
-2025, explored and priced by a machine learning model that is typically within <b>{final['test Median APE']:.1%}</b> of the real
+2025, explored and priced by a machine learning model that is typically within <b>{every['Median APE']:.1%}</b> of the real
 sale price.</p>""")
         b1, b2 = st.columns([1, 1], gap="small")
         if b1.button("Estimate a price", type="primary", icon=":material/calculate:", width="stretch"):
@@ -62,10 +65,14 @@ records, cleaned and modelled in the accompanying Jupyter notebook.
 c1, c2, c3, c4 = st.columns(4)
 c1.metric("Homes analysed", f"{len(homes):,}", help="Sales of at least $10k after cleaning (sales with an unusually low price per sq ft, flagged as potentially non-market, removed)")
 c2.metric("Median sale price", money(homes["sale_price"].median()))
-c3.metric("Typical prediction error", f"{final['test Median APE']:.1%}",
-          help="Median absolute percentage error of the final model on the unseen test set")
-c4.metric("R² on log price", f"{final['test R² (log)']:.2f}",
-          help="Share of the variance in log sale price explained on the unseen test set")
+c3.metric("Typical prediction error", f"{every['Median APE']:.1%}",
+          help=f"Median absolute percentage error of the final model on all {every['sales']:,.0f} unseen test sales "
+               f"(sales that passed the scope and cleaning rules). On the {retained['sales']:,.0f} test sales that "
+               f"also passed the low price-per-sq-ft rule it is {retained['Median APE']:.1%}.")
+c4.metric("R² on log price", f"{every['R² (log)']:.2f}",
+          help=f"Share of the variance in log sale price explained on all {every['sales']:,.0f} unseen test sales; "
+               f"{retained['R² (log)']:.2f} on the {retained['sales']:,.0f} that passed the low price-per-sq-ft rule. "
+               "A few sales recorded far below the usual price per sq ft pull it down (see Model performance).")
 
 st.subheader("What you can do here")
 SECTIONS = [
