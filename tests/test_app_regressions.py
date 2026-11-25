@@ -462,6 +462,16 @@ class SensitivityCoversTheWholeTestPartition(unittest.TestCase):
                          f"{every['Median APE']:.1%}")
 
 
+    def test_grouped_check_exported_and_shown(self):
+        """The property-grouped check covers both splits, and the app quotes its figure from the results file."""
+        grouped = pd.read_csv(self.RESULTS / "grouped_split_check.csv", index_col="evaluation")
+        self.assertEqual(grouped.loc["original split: all test sales", "sales"], len(self.all_test))
+        held_out = grouped.loc["property-grouped: all held-out sales"]
+        self.assertGreater(held_out["sales"], 2_000)
+        perf = open_page("views/performance.py")
+        self.assertTrue(any(f"{held_out['Median APE']:.1%} on all" in m.value for m in perf.markdown))
+
+
 class EarlierFixesStillHold(unittest.TestCase):
     """Earlier fixes that the size changes must not break."""
 

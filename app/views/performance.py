@@ -12,6 +12,7 @@ comparison = load_results("model_comparison")
 test_pred = load_results("test_predictions")
 importance = load_results("permutation_importance")
 sensitivity = load_results("test_sensitivity")
+grouped = load_results("grouped_split_check")   # property-grouped check (notebook Section 6)
 final = comparison.loc[FINAL_MODEL_NAME]
 # General performance = all sales of the original test partition; "retained" = those that also passed the outlier rule
 every, retained = sensitivity.loc["all test sales"], sensitivity.loc["retained (main evaluation)"]
@@ -107,6 +108,11 @@ def model_comparison():
       only {flagged['sales'] / every['sales']:.1%} of the test sales, but the model predicts about
       {1 + flagged['bias']:.1f} times their recorded price, so they add a large share of the total error. A mean counts
       every error at full size; a median only looks at the middle sale, which barely moves.
+    - **Homes the model has never seen:** in a separate check where every sale of a property is kept on one side
+      (borough + block + lot), the same settings give a median error of
+      {grouped.loc['property-grouped: all held-out sales', 'Median APE']:.1%} on all
+      {grouped.loc['property-grouped: all held-out sales', 'sales']:,.0f} held-out sales. The two checks use different
+      sales, so the small gap does not by itself show how much repeat sales helped.
     """)
     st.markdown(f"""
     - The two ensemble models are best and practically tied; both beat the linear baseline, KNN is weakest.
