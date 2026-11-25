@@ -262,12 +262,13 @@ with result_col:
     few = " (few sales, so these shares are only rough)" if check["test sales"] < 100 else ""
     st.caption(f"The ranges come from the model's cross-validation errors on the "
                f"{(cv_res_borough == borough).sum():,} training and validation sales in {borough}, each predicted by "
-               f"a model that had not seen it. They aim to contain 50% and 80% of sales; the share actually inside "
-               f"may differ. Of the {check['test sales']:,.0f} test sales in {borough}{few}, "
-               f"{check['50% range share of test sales inside']:.0%} fell inside the 50% range and "
-               f"{check['80% range share of test sales inside']:.0%} inside the wide range. These test sales also "
-               f"informed the choice of separate ranges per borough, so this is a rough check, not an independent "
-               f"confirmation.")
+               f"a model that had not seen it. They aim to contain 50% and 80% of sales (the target); the share "
+               f"actually inside (observed) may differ. Of the {check['test sales']:,.0f} test sales in {borough} "
+               f"that passed the outlier rule{few}, {check['50% range share of test sales inside']:.0%} fell inside "
+               f"the 50% range and {check['80% range share of test sales inside']:.0%} inside the wide range. "
+               f"These test sales also informed the choice of separate ranges per borough, so this is an "
+               f"exploratory check, not an independent confirmation. Sales recorded far below the usual price per "
+               f"square foot (flagged by the outlier rule) almost never fall inside the ranges.")
 
     if borough == "Manhattan":
         st.warning("Manhattan has very few 1–3 family sales (the model's median error there is about 18%), "
