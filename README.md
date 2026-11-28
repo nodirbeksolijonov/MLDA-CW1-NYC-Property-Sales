@@ -38,7 +38,8 @@ ML_CW/
 │   ├── streamlit_app.py                # app entry point (multi-page navigation)
 │   ├── utils.py                        # shared loading, feature engineering and styling
 │   ├── assets/                         # stylesheet, logo and icon
-│   └── views/                          # overview, dashboard, predictor, model performance, data & method
+│   └── views/                          # overview, dashboard, predictor, model performance, model lab, data & method
+├── tests/test_app_regressions.py       # regression tests for the app (see "Running the tests")
 ├── .streamlit/config.toml              # app theme
 ├── requirements.txt                    # pinned direct dependencies
 ├── requirements-lock.txt               # full lock file (all sub-dependencies, exact versions)
@@ -123,6 +124,17 @@ Other features of the app:
 - **Speed.** Only the open tab is computed.
 
 The app reads the files saved by the notebook (`data/processed/`, `models/`). They are included in the repository, so the app works without re-running the notebook. Re-running the notebook regenerates them.
+
+## Running the tests
+
+The regression tests drive the app with Streamlit's testing tool (`AppTest`). They check that the predictor keeps
+its inputs across unit switches, shared links and page changes, that the Model lab uses the notebook's split and
+tuned settings and reproduces its validation score, and that the exported results and price ranges are consistent
+with the notebook (about 30 seconds):
+
+```bash
+python -m unittest tests.test_app_regressions -v
+```
 
 ## Licence
 

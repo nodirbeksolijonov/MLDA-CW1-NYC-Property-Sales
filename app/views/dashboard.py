@@ -268,7 +268,7 @@ def zip_map():
     chart(fig)
     st.caption(f"ZIP areas with fewer than {MIN_AREA_SALES} sales under the current filters are grey; most of "
                "Manhattan is grey because it has very few 1–3 family houses. In the notebook (4d), the price the "
-               "encoder learned matched the median price of unseen validation sales closely (correlation 0.96). "
+               "encoder learned matched the median price of unseen validation sales closely (correlation 0.97). "
                "Boundaries: NYC Open Data, Modified ZIP Code Tabulation Areas.")
 
 
