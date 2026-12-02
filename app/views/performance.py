@@ -116,9 +116,10 @@ def model_comparison():
     """)
     st.markdown(f"""
     - The two ensemble models are best and practically tied; both beat the linear baseline, KNN is weakest.
-    - **{FINAL_MODEL_NAME}** was chosen for its best cross-validation score, its smaller gap between training and
-      validation error (less overfitting) and its much smaller saved size (about 1 MB vs about 35 MB for the Random Forest).
-    - Every model was scored on the test set once, after all choices were made. The picture is the same as on the
+    - **{FINAL_MODEL_NAME}** was chosen for its best cross-validation score and its much smaller saved size (about 1 MB
+      vs about 35 MB for the Random Forest).
+    - The test set was not used to choose the final model (the per-borough price ranges were chosen later, after
+      looking at their test coverage). The picture is the same as on the
       validation set: the two ensemble models close together, ahead of the linear baseline and KNN, and the final
       model's error almost unchanged ({final['val RMSE (log)']:.3f} on validation, {final['test RMSE (log)']:.3f} on test).
     """)
